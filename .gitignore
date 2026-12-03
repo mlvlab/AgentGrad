@@ -1,0 +1,27 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+.pytest_cache/
+.ruff_cache/
+
+# Generated experiment state
+experiment_runs_data/
+experiment_runs/
+experiment_cache_dirs/
+wandb/
+retriever_cache/
+*.log
+
+# Large retrieval artifacts (downloaded/built on demand)
+wiki.abstracts.2017.jsonl
+wiki.abstracts.2017.tar.gz
+bm25s_retriever/
+
+# Optimizer outputs
+optimized_program*/
+final_prompts.txt
+evaluation_results/

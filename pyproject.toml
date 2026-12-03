@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentgrad-main-table"
+version = "0.1.0"
+description = "Code snapshot for the AgentGrad main-table experiments"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+license = { file = "LICENSE" }
+dependencies = [
+  "bm25s==0.2.12",
+  "datasets==3.6.0",
+  "diskcache>=5.6",
+  "dspy==2.6.23",
+  "emoji",
+  "immutabledict",
+  "langdetect",
+  "litellm==1.81.0",
+  "math-verify==0.6.0",
+  "nltk",
+  "numpy",
+  "openai==2.15.0",
+  "packaging",
+  "PyStemmer",
+  "spacy",
+  "syllapy",
+  "tqdm",
+  "ujson",
+  "unicodedata2",
+  "wandb==0.19.10",
+]
+
+[tool.uv.sources]
+# The main-table runs used this vendored DSPy fork (labelled 2.6.23), not the
+# PyPI dspy==2.6.23 release, which lacks FailedPrediction and parses differently.
+dspy = { path = "agentgrad_artifact/utils/dspy", editable = true }
+
+[tool.setuptools.packages.find]
+include = ["agentgrad_artifact*", "scripts*"]
+
+[tool.setuptools.package-data]
+"agentgrad_artifact.benchmarks.IFBench" = ["data/*.jsonl"]
+"agentgrad_artifact.benchmarks.MACM_math" = ["data/*.jsonl"]
