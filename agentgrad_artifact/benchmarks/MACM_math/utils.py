@@ -1,7 +1,7 @@
 import math
 import re
 from fractions import Fraction
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 
 # -----------------------------
@@ -64,7 +64,7 @@ def extract_boxed_or_fallback(text: str) -> str:
 # Answer normalization / equivalence
 # -----------------------------
 
-def _strip_latex_wrappers(s: str) -> str:
+def _strip_latex_wrappers(s: str, *, preserve_delimiters: bool = False) -> str:
     s = s.strip()
     s = s.replace("$", "")
     s = s.replace(r"\left", "")
@@ -77,20 +77,21 @@ def _strip_latex_wrappers(s: str) -> str:
     s = s.replace(r"\tfrac", r"\frac")
     s = s.strip()
 
-    while len(s) >= 2 and s[0] in "({" and s[-1] in ")}":
-        s = s[1:-1].strip()
+    if not preserve_delimiters:
+        while len(s) >= 2 and s[0] in "({" and s[-1] in ")}":
+            s = s[1:-1].strip()
 
     s = s.rstrip(".")
     return s
 
 
-def normalize_answer(text: str) -> str:
+def normalize_answer(text: str, *, preserve_delimiters: bool = False) -> str:
     """
     Conservative normalization.
     Keeps symbolic structure but removes superficial formatting.
     """
     text = extract_boxed_or_fallback(text)
-    text = _strip_latex_wrappers(text)
+    text = _strip_latex_wrappers(text, preserve_delimiters=preserve_delimiters)
 
     replacements = {
         r"\cdot": "*",
@@ -140,14 +141,46 @@ def _to_fraction(s: str) -> Optional[Fraction]:
     return None
 
 
-def _split_list_answer(s: str) -> Optional[List[str]]:
-    s = normalize_answer(s)
-    if "," not in s:
+def _split_top_level_commas(s: str) -> Optional[List[str]]:
+    """Split a simple collection without splitting inside nested expressions."""
+    stack = []
+    parts = []
+    start = 0
+    for i, ch in enumerate(s):
+        if ch in "([{":
+            stack.append(ch)
+        elif ch in ")]}":
+            if not stack:
+                return None
+            left = stack.pop()
+            # Allow open, closed and half-open interval delimiters.
+            if (left == "{") != (ch == "}"):
+                return None
+        elif ch == "," and not stack:
+            parts.append(s[start:i])
+            start = i + 1
+    if stack:
         return None
-    parts = [p.strip() for p in s.split(",") if p.strip()]
-    if len(parts) <= 1:
+    parts.append(s[start:])
+    if len(parts) <= 1 or not all(parts):
         return None
     return parts
+
+
+def _collection_answer(s: str) -> Optional[Tuple[str, List[str]]]:
+    """Identify explicit collection delimiters before scalar normalization."""
+    # LaTeX set braces may be escaped.
+    s = s.replace(r"\{", "{").replace(r"\}", "}")
+    if len(s) >= 2:
+        delimiters = s[0] + s[-1]
+        if delimiters in ("()", "[]", "(]", "[)", "{}"):
+            parts = _split_top_level_commas(s[1:-1])
+            if parts is not None:
+                return delimiters, parts
+    parts = _split_top_level_commas(s)
+    if parts is not None:
+        return "", parts
+    return None
 
 
 def answer_equiv(pred: str, gold: str, tol: float = 1e-6) -> bool:
@@ -156,8 +189,44 @@ def answer_equiv(pred: str, gold: str, tol: float = 1e-6) -> bool:
     Initial scope:
       - normalized exact match
       - integer/decimal/fraction equivalence
-      - simple comma-list exact or order-insensitive match
+      - explicit tuples and intervals compare in order
+      - simple unordered sets and bare comma-lists compare ignoring order
+
+    An unadorned comma-list can still represent a parenthesized tuple,
+    but it must match the tuple's order. Different explicit collection
+    delimiters are not interchangeable. Unparsed comma expressions
+    are compared literally, not rearranged as if they were sets.
     """
+    p_surface = normalize_answer(pred, preserve_delimiters=True)
+    g_surface = normalize_answer(gold, preserve_delimiters=True)
+
+    if not p_surface or not g_surface:
+        return False
+
+    if "," in p_surface or "," in g_surface:
+        if p_surface == g_surface:
+            return True
+
+        p_collection = _collection_answer(p_surface)
+        g_collection = _collection_answer(g_surface)
+        if p_collection is None or g_collection is None:
+            return False
+
+        p_kind, p_list = p_collection
+        g_kind, g_list = g_collection
+        if p_kind and g_kind and p_kind != g_kind:
+            return False
+
+        kind = p_kind or g_kind
+        if kind in ("()", "[]", "(]", "[)"):
+            # Only the parenthesized form formerly allowed delimiter-free
+            # representations; do not discard explicit interval endpoints.
+            if kind != "()" and p_kind != g_kind:
+                return False
+            return p_list == g_list
+
+        return sorted(p_list) == sorted(g_list)
+
     p = normalize_answer(pred)
     g = normalize_answer(gold)
 
@@ -171,12 +240,5 @@ def answer_equiv(pred: str, gold: str, tol: float = 1e-6) -> bool:
     gf = _to_fraction(g)
     if pf is not None and gf is not None:
         return abs(float(pf) - float(gf)) <= tol
-
-    p_list = _split_list_answer(p)
-    g_list = _split_list_answer(g)
-    if p_list is not None and g_list is not None:
-        if p_list == g_list:
-            return True
-        return sorted(p_list) == sorted(g_list)
 
     return False
